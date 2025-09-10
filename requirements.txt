@@ -1,0 +1,24 @@
+# Core server dependencies
+fastapi
+uvicorn
+jinja2
+
+# Frontend serving
+aiofiles
+
+# STT (Speech-to-Text)
+faster-whisper
+soundfile
+
+# TTS (Text-to-Speech)
+gTTS
+
+# AI Models + Transformers
+transformers>=4.36.0
+torch
+sentencepiece
+
+# Utils
+numpy
+pydantic
+requests
