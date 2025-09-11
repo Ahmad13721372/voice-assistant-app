@@ -1,38 +1,48 @@
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, WebSocket
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
-import os
+import speech_recognition as sr
 from gtts import gTTS
-from faster_whisper import WhisperModel
-import soundfile as sf
+import io
+import uvicorn
 
 app = FastAPI()
 
-# Mount frontend folder
-app.mount("/frontend", StaticFiles(directory="frontend"), name="frontend")
-
-# Load Whisper model (tiny = کم‌مصرف و سریع‌تر برای پلن Free)
-model = WhisperModel("tiny", device="cpu", compute_type="int8")
-
 @app.get("/")
-async def index():
-    with open("frontend/index.html", "r", encoding="utf-8") as f:
-        return HTMLResponse(content=f.read())
+async def home():
+    html_content = open("frontend/index.html", "r", encoding="utf-8").read()
+    return HTMLResponse(html_content)
 
-@app.post("/transcribe")
-async def transcribe(file: UploadFile = File(...)):
-    temp_path = "temp_audio.wav"
-    with open(temp_path, "wb") as f:
-        f.write(await file.read())
-    audio, _ = sf.read(temp_path)
-    segments, _ = model.transcribe(audio, beam_size=5)
-    text = " ".join([seg.text for seg in segments])
-    os.remove(temp_path)
-    return {"transcription": text}
+@app.websocket("/ws/audio")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    recognizer = sr.Recognizer()
 
-@app.post("/speak")
-async def speak(text: str):
-    output_path = "frontend/output.mp3"
-    tts = gTTS(text=text, lang="fa")
-    tts.save(output_path)
-    return {"audio_url": "/frontend/output.mp3"}
+    while True:
+        try:
+            # دریافت صدا از مرورگر
+            audio_bytes = await websocket.receive_bytes()
+
+            # تبدیل به AudioFile برای recognizer
+            with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
+                audio_data = recognizer.record(source)
+                text = recognizer.recognize_google(audio_data, language="fa-IR")
+
+            print(f"[STT] کاربر گفت: {text}")
+
+            # پاسخ ساده (اینجا می‌توان اتصال به مدل هوش مصنوعی اضافه کرد)
+            response_text = f"شما گفتید: {text}"
+
+            # تبدیل متن به صدا
+            tts = gTTS(response_text, lang="fa")
+            audio_buf = io.BytesIO()
+            tts.write_to_fp(audio_buf)
+            audio_buf.seek(0)
+
+            # ارسال پاسخ صوتی به مرورگر
+            await websocket.send_bytes(audio_buf.read())
+
+        except Exception as e:
+            await websocket.send_text(f"[خطا] {e}")
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8080)
